@@ -20,19 +20,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
-      - name: Construire l'APK
+      - name: Construire les APK
         run: gradle assembleRelease --no-daemon --stacktrace
       - name: Renommer
-        run: cp app/build/outputs/apk/release/app-release.apk MonTraitement.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk MonTraitement.apk
+          cp clavier/build/outputs/apk/release/clavier-release.apk ClavierBT.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: MonTraitement
-          path: MonTraitement.apk
+          name: Applications
+          path: |
+            MonTraitement.apk
+            ClavierBT.apk
       - name: Publier
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.${{ github.run_number }}
-          name: Mon traitement 1.${{ github.run_number }}
-          body: "Téléchargez MonTraitement.apk ci-dessous depuis la tablette, puis ouvrez-le pour l'installer."
-          files: MonTraitement.apk
+          name: Applications 1.${{ github.run_number }}
+          body: "Depuis la tablette, téléchargez MonTraitement.apk (médicaments) ou ClavierBT.apk (clavier Bluetooth pour PC), puis ouvrez-le pour l'installer."
+          files: |
+            MonTraitement.apk
+            ClavierBT.apk
           make_latest: true

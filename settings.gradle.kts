@@ -5,4 +5,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "MonTraitement"
-include(":app")
+include(":app", ":clavier")
