@@ -37,6 +37,12 @@ Transforme la tablette en **clavier et souris Bluetooth** pour un PC Windows, sa
 3. Sur le PC : **Paramètres › Bluetooth et appareils › Ajouter un appareil › Bluetooth**, choisissez la tablette et acceptez le code des deux côtés.
 4. Le voyant passe au vert : tout ce que vous tapez sur la tablette s'écrit sur le PC.
 
+### Si la connexion se coupe
+
+- L'application se reconnecte toute seule ; toucher une touche relance aussi la connexion.
+- Une notification « Clavier BT » reste affichée : c'est elle qui garde la connexion quand l'écran s'éteint ou qu'on change d'application. « Arrêter » dans la notification coupe tout.
+- Sur le PC : Gestionnaire de périphériques › Bluetooth › votre adaptateur › Propriétés › Gestion de l'alimentation › décocher « Autoriser l'ordinateur à éteindre ce périphérique pour économiser l'énergie ».
+
 Si la tablette était déjà associée au PC avant, supprimez-la d'abord dans le Bluetooth du PC, puis refaites l'association avec l'application ouverte.
 
 | Tablette en hauteur | Mode souris |
