@@ -21,6 +21,7 @@ object Hid {
 
     const val ID_KEYBOARD = 1
     const val ID_MEDIA = 2
+    const val ID_MOUSE = 3
 
     // Bits des touches spéciales (octet « modificateurs » du rapport clavier).
     const val L_CTRL = 0x01
@@ -38,7 +39,12 @@ object Hid {
     const val NEXT = 0x10
     const val PREV = 0x20
 
-    /** Description du clavier (avec voyants) et des touches multimédia envoyée au PC. */
+    // Boutons de la souris.
+    const val LEFT = 0x01
+    const val RIGHT = 0x02
+    const val MIDDLE = 0x04
+
+    /** Description envoyée au PC : clavier (avec voyants), touches multimédia et souris. */
     private val DESCRIPTOR = byteArrayOf(
         // Clavier
         0x05, 0x01, 0x09, 0x06, 0xA1.toByte(), 0x01, 0x85.toByte(), ID_KEYBOARD.toByte(),
@@ -57,6 +63,16 @@ object Hid {
         0x09, 0xCD.toByte(), 0x09, 0xB5.toByte(), 0x09, 0xB6.toByte(),
         0x81.toByte(), 0x02,
         0x95.toByte(), 0x02, 0x81.toByte(), 0x01,
+        0xC0.toByte(),
+        // Souris : 3 boutons, déplacement X/Y et molette
+        0x05, 0x01, 0x09, 0x02, 0xA1.toByte(), 0x01, 0x85.toByte(), ID_MOUSE.toByte(),
+        0x09, 0x01, 0xA1.toByte(), 0x00,
+        0x05, 0x09, 0x19, 0x01, 0x29, 0x03, 0x15, 0x00, 0x25, 0x01,
+        0x95.toByte(), 0x03, 0x75, 0x01, 0x81.toByte(), 0x02,
+        0x95.toByte(), 0x01, 0x75, 0x05, 0x81.toByte(), 0x01,
+        0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x38,
+        0x15, 0x81.toByte(), 0x25, 0x7F, 0x75, 0x08, 0x95.toByte(), 0x03, 0x81.toByte(), 0x06,
+        0xC0.toByte(),
         0xC0.toByte(),
     )
 
@@ -80,6 +96,7 @@ object Hid {
     // État courant du clavier vu par le PC.
     private var mods = 0
     private val down = LinkedHashSet<Int>()
+    @Volatile private var buttons = 0
 
     fun adapter(ctx: Context): BluetoothAdapter? =
         (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -99,7 +116,7 @@ object Hid {
         if (!a.isEnabled) return set(State.OFF)
         set(State.STARTING)
         try {
-            a.getProfileProxy(app, object : BluetoothProfile.ServiceListener {
+            val asked = a.getProfileProxy(app, object : BluetoothProfile.ServiceListener {
                 override fun onServiceConnected(profile: Int, p: BluetoothProfile) {
                     proxy = p as BluetoothHidDevice
                     register()
@@ -110,6 +127,8 @@ object Hid {
                     set(State.OFF)
                 }
             }, BluetoothProfile.HID_DEVICE)
+            // Refusé tout de suite : la tablette ne propose pas le mode clavier.
+            if (!asked) set(State.FAILED)
         } catch (e: SecurityException) {
             set(State.NO_PERMISSION)
         }
@@ -119,7 +138,7 @@ object Hid {
         val p = proxy ?: return
         val sdp = BluetoothHidDeviceAppSdpSettings(
             "Clavier BT", "Clavier de tablette", "Clavier BT",
-            BluetoothHidDevice.SUBCLASS1_KEYBOARD, DESCRIPTOR
+            BluetoothHidDevice.SUBCLASS1_COMBO, DESCRIPTOR
         )
         val ok = try {
             p.registerApp(sdp, null, null, callbacks, hidCallback)
@@ -165,6 +184,7 @@ object Hid {
             when (id.toInt()) {
                 ID_KEYBOARD, 0 -> p.replyReport(device, type, ID_KEYBOARD.toByte(), ByteArray(8))
                 ID_MEDIA -> p.replyReport(device, type, id, ByteArray(1))
+                ID_MOUSE -> p.replyReport(device, type, id, ByteArray(4))
                 else -> p.reportError(device, BluetoothHidDevice.ERROR_RSP_INVALID_RPT_ID)
             }
         }
@@ -263,7 +283,12 @@ object Hid {
     /** Relâche tout (sécurité si un doigt quitte l'écran sans qu'on le voie). */
     fun releaseAll() {
         synchronized(this) { mods = 0; down.clear() }
-        sender.execute { sendNow(ID_KEYBOARD, ByteArray(8)) }
+        val hadButtons = buttons != 0
+        buttons = 0
+        sender.execute {
+            sendNow(ID_KEYBOARD, ByteArray(8))
+            if (hadButtons) sendNow(ID_MOUSE, ByteArray(4))
+        }
     }
 
     /** Tape une suite de touches (texte ou raccourci), chaque touche enfoncée puis relâchée. */
@@ -277,6 +302,39 @@ object Hid {
                 Thread.sleep(14)
             }
             sendNow(ID_KEYBOARD, current())
+        }
+    }
+
+    // ---- Souris ----
+
+    private fun clamp(v: Int) = v.coerceIn(-127, 127).toByte()
+
+    /** Déplace la souris (et fait défiler avec wheel), boutons tenus conservés. */
+    fun mouseMove(dx: Int, dy: Int, wheel: Int = 0) {
+        var x = dx; var y = dy; var w = wheel
+        val b = buttons
+        sender.execute {
+            // Les grands mouvements sont découpés en plusieurs rapports.
+            do {
+                val sx = x.coerceIn(-127, 127); val sy = y.coerceIn(-127, 127); val sw = w.coerceIn(-127, 127)
+                sendNow(ID_MOUSE, byteArrayOf(b.toByte(), clamp(sx), clamp(sy), clamp(sw)))
+                x -= sx; y -= sy; w -= sw
+            } while (x != 0 || y != 0 || w != 0)
+        }
+    }
+
+    fun mouseButton(bit: Int, pressed: Boolean) {
+        buttons = if (pressed) buttons or bit else buttons and bit.inv()
+        val b = buttons
+        sender.execute { sendNow(ID_MOUSE, byteArrayOf(b.toByte(), 0, 0, 0)) }
+    }
+
+    fun click(bit: Int) {
+        val b = buttons
+        sender.execute {
+            sendNow(ID_MOUSE, byteArrayOf((b or bit).toByte(), 0, 0, 0))
+            Thread.sleep(30)
+            sendNow(ID_MOUSE, byteArrayOf(b.toByte(), 0, 0, 0))
         }
     }
 

@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -43,6 +44,9 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var capsText: TextView
     private lateinit var input: EditText
+    private lateinit var keyboardPane: View
+    private lateinit var mousePane: View
+    private lateinit var modeButton: Button
     private val keyViews = ArrayList<KeyView>()
 
     /** État de chaque touche spéciale : relâchée, active pour la prochaine touche, verrouillée, tenue. */
@@ -67,7 +71,9 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(build())
         Hid.onChange = { refreshStatus() }
-        registerReceiver(btReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(btReceiver, filter, RECEIVER_NOT_EXPORTED)
+        else registerReceiver(btReceiver, filter)
         refreshStatus()
         if (hasPermissions()) ensureBluetooth() else askPermissions()
         if (getPreferences(MODE_PRIVATE).getBoolean("firstRun", true)) {
@@ -174,6 +180,8 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         bar.addView(statusDot); bar.addView(statusText); bar.addView(capsText)
+        modeButton = barButton("Souris") { setMouseMode(!mouseMode) }
+        bar.addView(modeButton)
         bar.addView(barButton("Ordinateur…") { showDevices() })
         bar.addView(barButton("Aide") { showHelp() })
         root.addView(bar)
@@ -250,13 +258,17 @@ class MainActivity : Activity() {
             addView(shortcuts)
         })
 
-        // Clavier
+        // Zone du bas : clavier et/ou pavé tactile
+        val area = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isMotionEventSplittingEnabled = true
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
         val kb = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#C9D3DA"))
             setPadding(dp(4), dp(4), dp(4), dp(6))
             isMotionEventSplittingEnabled = true
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         Layout.rows.forEachIndexed { i, row ->
             val line = LinearLayout(this).apply {
@@ -277,8 +289,110 @@ class MainActivity : Activity() {
             }
             kb.addView(line)
         }
-        root.addView(kb)
+        keyboardPane = kb
+        mousePane = buildMousePane()
+        area.addView(mousePane); area.addView(kb)
+        root.addView(area)
+        setMouseMode(getPreferences(MODE_PRIVATE).getBoolean("mouse", false))
         return root
+    }
+
+    private fun buildMousePane(): View {
+        val pane = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#C9D3DA"))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            isMotionEventSplittingEnabled = true
+        }
+        val pad = TouchpadView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            speed = getPreferences(MODE_PRIVATE).getFloat("speed", 1f)
+            setOnTouchListener { _, e ->
+                // Prévenir si rien n'est connecté, sans bloquer le geste.
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) checkConnected()
+                false
+            }
+        }
+        pane.addView(pad)
+
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            isMotionEventSplittingEnabled = true
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(72))
+                .apply { topMargin = dp(8) }
+        }
+        // Boutons à tenir : on peut garder « Clic gauche » enfoncé et déplacer avec un autre doigt.
+        fun mouseKey(label: String, bit: Int, weight: Float) = buttons.addView(
+            KeyView(this, Key(label, kind = Key.Kind.ACTION)).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, weight)
+                    .apply { setMargins(dp(3), 0, dp(3), 0) }
+                contentDescription = label
+                setOnTouchListener { v, e ->
+                    val k = v as KeyView
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            if (checkConnected()) { k.pressedNow = true; Hid.mouseButton(bit, true) }
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (k.pressedNow) {
+                            k.pressedNow = false; Hid.mouseButton(bit, false)
+                        }
+                    }
+                    true
+                }
+            })
+        mouseKey("Clic gauche", Hid.LEFT, 2f)
+        mouseKey("Clic milieu", Hid.MIDDLE, 1f)
+        mouseKey("Clic droit", Hid.RIGHT, 2f)
+
+        val speeds = listOf(0.6f to "Lente", 1f to "Normale", 1.6f to "Rapide")
+        fun speedLabel() = "Vitesse : " + (speeds.firstOrNull { it.first == pad.speed }?.second ?: "Normale")
+        buttons.addView(Button(this).apply {
+            text = speedLabel(); textSize = 14f; isAllCaps = false; setTextColor(accent)
+            background = rounded(Color.WHITE, 7, Color.parseColor("#C5D0D8"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.3f)
+                .apply { setMargins(dp(3), 0, dp(3), 0) }
+            setOnClickListener {
+                val i = speeds.indexOfFirst { it.first == pad.speed }
+                pad.speed = speeds[(i + 1) % speeds.size].first
+                getPreferences(MODE_PRIVATE).edit().putFloat("speed", pad.speed).apply()
+                text = speedLabel()
+            }
+        })
+        pane.addView(buttons)
+        return pane
+    }
+
+    private var mouseMode = false
+
+    private fun setMouseMode(on: Boolean) {
+        Hid.releaseAll()
+        modState.clear(); usedWhileHeld.clear(); refreshKeys()
+        mouseMode = on
+        getPreferences(MODE_PRIVATE).edit().putBoolean("mouse", on).apply()
+        applyLayout()
+    }
+
+    /**
+     * Paysage : le clavier OU le pavé tactile occupe toute la place.
+     * Portrait : il y a assez de hauteur pour le pavé tactile au-dessus d'un clavier de taille normale.
+     */
+    private fun applyLayout() {
+        val portrait = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        val both = portrait && !mouseMode
+        mousePane.visibility = if (mouseMode || both) View.VISIBLE else View.GONE
+        keyboardPane.visibility = if (mouseMode) View.GONE else View.VISIBLE
+        mousePane.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        keyboardPane.layoutParams = if (both)
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                dp((resources.configuration.screenWidthDp * 0.6f).toInt()))
+        else LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        modeButton.text = if (mouseMode) "Clavier" else if (portrait) "Souris seule" else "Souris"
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyLayout()
     }
 
     // ---------- Touches ----------
@@ -474,6 +588,11 @@ class MainActivity : Activity() {
                 "deux appuis les verrouillent, un troisième les relâche. Vous pouvez aussi les tenir avec un doigt.\n" +
                 "• Caractères orange : touche AltGr (par ex. AltGr + à = @, AltGr + E = €).\n" +
                 "• Laissez le doigt sur une touche pour la répéter.\n\n" +
+                "SOURIS\n" +
+                "Tablette en hauteur : le pavé tactile est au-dessus du clavier. En largeur : " +
+                "le bouton « Souris » remplace le clavier par un pavé tactile : un doigt déplace, " +
+                "toucher = clic, deux doigts = défiler, toucher à deux doigts = clic droit, " +
+                "toucher deux fois et garder le doigt = glisser-déposer. « Clavier » pour revenir.\n\n" +
                 "ZONE DE TEXTE\n" +
                 "Écrivez ou dictez (micro du clavier de la tablette) un texte, puis « Envoyer » : il est tapé sur le PC.\n\n" +
                 "EN CAS DE PROBLÈME\n" +

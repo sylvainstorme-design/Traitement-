@@ -98,7 +98,10 @@ object Layout {
         put('\n', listOf(Stroke(0x28)))
         put('\t', listOf(Stroke(0x2B)))
         // Touches mortes : suivies d'une espace pour obtenir le caractère seul.
-        for (ch in listOf('^', '¨', '~', '`')) get(ch)?.let { put(ch, it + Stroke(0x2C)) }
+        // (^ et ¨ passent par leur propre touche, pas par AltGr + ç.)
+        put('^', listOf(Stroke(DEAD_CIRC), Stroke(0x2C)))
+        put('¨', listOf(Stroke(DEAD_CIRC, Hid.L_SHIFT), Stroke(0x2C)))
+        for (ch in listOf('~', '`')) get(ch)?.let { put(ch, it + Stroke(0x2C)) }
         // Lettres accentuées par la touche morte ^ ou ¨.
         for ((acc, plain) in listOf("âêîôû" to "aeiou", "ÂÊÎÔÛ" to "AEIOU")) {
             acc.forEachIndexed { i, ch -> put(ch, listOf(Stroke(DEAD_CIRC)) + get(plain[i])!!) }

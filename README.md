@@ -19,10 +19,13 @@ L'application est construite automatiquement par GitHub (onglet Actions) à chaq
 
 # Clavier BT (Android)
 
-Transforme la tablette en **clavier Bluetooth** pour un PC Windows, sans rien installer sur le PC.
+Transforme la tablette en **clavier et souris Bluetooth** pour un PC Windows, sans rien installer sur le PC.
+
+![Clavier, tablette en largeur](clavier/captures/clavier-paysage.png)
 
 - Clavier AZERTY complet à l'écran : touches F1–F12, flèches, Ctrl, Alt, AltGr, Win, Verr. Maj (avec voyant).
 - Zone de texte : écrivez ou **dictez** un texte avec le clavier de la tablette, puis « Envoyer » pour le taper sur le PC.
+- **Pavé tactile** (souris) : un doigt déplace, toucher = clic, deux doigts = défiler ou clic droit, double toucher maintenu = glisser-déposer. Tablette en hauteur : pavé tactile et clavier ensemble ; en largeur : bouton « Souris ».
 - Raccourcis en un geste : Copier, Coller, Annuler, Alt+Tab, Bureau, Ctrl+Alt+Suppr, volume, lecture/pause…
 - Se reconnecte tout seul au dernier PC utilisé.
 - Nécessite Android 9 ou plus récent, et le clavier du PC réglé en « Français ».
@@ -35,3 +38,7 @@ Transforme la tablette en **clavier Bluetooth** pour un PC Windows, sans rien in
 4. Le voyant passe au vert : tout ce que vous tapez sur la tablette s'écrit sur le PC.
 
 Si la tablette était déjà associée au PC avant, supprimez-la d'abord dans le Bluetooth du PC, puis refaites l'association avec l'application ouverte.
+
+| Tablette en hauteur | Mode souris |
+|---|---|
+| ![Portrait](clavier/captures/clavier-portrait.png) | ![Souris](clavier/captures/souris-paysage.png) |

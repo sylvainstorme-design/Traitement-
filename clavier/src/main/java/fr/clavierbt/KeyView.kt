@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
+import kotlin.math.min
 
 /** Dessin d'une touche : caractère principal, Maj en haut à gauche, AltGr en bas à droite. */
 class KeyView(ctx: Context, val key: Key) : View(ctx) {
@@ -51,7 +52,7 @@ class KeyView(ctx: Context, val key: Key) : View(ctx) {
         if (special || key.kind == Key.Kind.LETTER || (key.shift == null && key.altgr == null)) {
             // Libellé centré, réduit s'il est trop large.
             main.typeface = if (special) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
-            main.textSize = if (special) bodyH * 0.30f else bodyH * 0.40f
+            main.textSize = if (special) min(bodyH * 0.30f, w * 0.34f) else min(bodyH * 0.40f, w * 0.50f)
             val maxW = w - 8 * d
             val tw = main.measureText(key.label)
             if (tw > maxW) main.textSize *= maxW / tw
@@ -62,11 +63,11 @@ class KeyView(ctx: Context, val key: Key) : View(ctx) {
         }
         // Touche à plusieurs caractères : comme sur un clavier AZERTY imprimé.
         main.typeface = Typeface.DEFAULT_BOLD
-        main.textSize = bodyH * 0.36f
+        main.textSize = min(bodyH * 0.36f, w * 0.40f)
         canvas.drawText(key.label, w * 0.36f, bodyH * 0.82f, main)
         key.shift?.let {
             small.color = if (ink == Color.WHITE) ink else Color.parseColor("#3D4E5B")
-            small.textSize = bodyH * 0.28f
+            small.textSize = min(bodyH * 0.28f, w * 0.30f)
             small.typeface = Typeface.DEFAULT_BOLD
             small.textAlign = Paint.Align.LEFT
             canvas.drawText(it, 6 * d, bodyH * 0.36f, small)
@@ -77,7 +78,7 @@ class KeyView(ctx: Context, val key: Key) : View(ctx) {
     private fun drawAltGr(canvas: Canvas, w: Float, h: Float, ink: Int) {
         val t = key.altgr ?: return
         small.color = if (ink == Color.WHITE) ink else Color.parseColor("#B5701C")
-        small.textSize = h * 0.26f
+        small.textSize = min(h * 0.26f, w * 0.32f)
         small.typeface = Typeface.DEFAULT
         small.textAlign = Paint.Align.RIGHT
         canvas.drawText(t, w - 6 * d, h * 0.86f, small)
