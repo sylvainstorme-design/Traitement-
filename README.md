@@ -14,3 +14,24 @@ Application Android avec un **widget d'écran d'accueil** pour cocher ses médic
 3. Ouvrez « Mon traitement », acceptez les notifications, puis touchez **Ajouter le widget sur l'écran d'accueil**.
 
 L'application est construite automatiquement par GitHub (onglet Actions) à chaque modification. L'ancienne version web est dans le dossier `web/`.
+
+---
+
+# Clavier BT (Android)
+
+Transforme la tablette en **clavier Bluetooth** pour un PC Windows, sans rien installer sur le PC.
+
+- Clavier AZERTY complet à l'écran : touches F1–F12, flèches, Ctrl, Alt, AltGr, Win, Verr. Maj (avec voyant).
+- Zone de texte : écrivez ou **dictez** un texte avec le clavier de la tablette, puis « Envoyer » pour le taper sur le PC.
+- Raccourcis en un geste : Copier, Coller, Annuler, Alt+Tab, Bureau, Ctrl+Alt+Suppr, volume, lecture/pause…
+- Se reconnecte tout seul au dernier PC utilisé.
+- Nécessite Android 9 ou plus récent, et le clavier du PC réglé en « Français ».
+
+## Installer et associer
+
+1. Sur la tablette, ouvrez https://github.com/sylvainstorme-design/Traitement-/releases/latest/download/ClavierBT.apk et installez-le (comme pour « Mon traitement »).
+2. Ouvrez « Clavier BT », acceptez l'autorisation « Appareils à proximité », puis touchez **Ordinateur… › Associer un nouveau PC**.
+3. Sur le PC : **Paramètres › Bluetooth et appareils › Ajouter un appareil › Bluetooth**, choisissez la tablette et acceptez le code des deux côtés.
+4. Le voyant passe au vert : tout ce que vous tapez sur la tablette s'écrit sur le PC.
+
+Si la tablette était déjà associée au PC avant, supprimez-la d'abord dans le Bluetooth du PC, puis refaites l'association avec l'application ouverte.
