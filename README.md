@@ -24,6 +24,8 @@ Transforme la tablette en **clavier et souris Bluetooth** pour un PC Windows, sa
 ![Clavier, tablette en largeur](clavier/captures/clavier-paysage.png)
 
 - Clavier AZERTY complet à l'écran : touches F1–F12, flèches, Ctrl, Alt, AltGr, Win, Verr. Maj (avec voyant).
+- Avec Maj (ou Verr. Maj), les chiffres et symboles du haut des touches s'affichent en grand et en bleu ; avec AltGr, les caractères AltGr (@, #, €…) en orange.
+- Bouton « ⟳ Reconnecter » pour relancer la connexion au PC en un geste.
 - Zone de texte : écrivez ou **dictez** un texte avec le clavier de la tablette, puis « Envoyer » pour le taper sur le PC.
 - **Pavé tactile** (souris) : un doigt déplace, toucher = clic, deux doigts = défiler ou clic droit, double toucher maintenu = glisser-déposer. Tablette en hauteur : pavé tactile et clavier ensemble ; en largeur : bouton « Souris ».
 - Raccourcis en un geste : Copier, Coller, Annuler, Alt+Tab, Bureau, Ctrl+Alt+Suppr, volume, lecture/pause…
@@ -48,3 +50,5 @@ Si la tablette était déjà associée au PC avant, supprimez-la d'abord dans le
 | Tablette en hauteur | Mode souris |
 |---|---|
 | ![Portrait](clavier/captures/clavier-portrait.png) | ![Souris](clavier/captures/souris-paysage.png) |
+| **Maj : chiffres en couleur** | **AltGr** |
+| ![Maj](clavier/captures/clavier-maj.png) | ![AltGr](clavier/captures/clavier-altgr.png) |

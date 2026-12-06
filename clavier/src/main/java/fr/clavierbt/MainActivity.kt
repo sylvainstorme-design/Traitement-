@@ -181,6 +181,7 @@ class MainActivity : Activity() {
         statusText = TextView(this).apply {
             textSize = 17f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         capsText = TextView(this).apply {
@@ -192,6 +193,7 @@ class MainActivity : Activity() {
         bar.addView(statusDot); bar.addView(statusText); bar.addView(capsText)
         modeButton = barButton("Souris") { setMouseMode(!mouseMode) }
         bar.addView(modeButton)
+        bar.addView(barButton("⟳ Reconnecter") { refreshConnection() })
         bar.addView(barButton("Ordinateur…") { showDevices() })
         bar.addView(barButton("Aide") { showHelp() })
         root.addView(bar)
@@ -458,7 +460,16 @@ class MainActivity : Activity() {
     }
 
     private fun refreshKeys() {
+        // Couche active : AltGr, ou Maj (Verr. Maj du PC inverse Maj, comme sur un vrai clavier français).
+        val altgr = (modState[Hid.R_ALT] ?: Mod.OFF) != Mod.OFF
+        val shift = ((modState[Hid.L_SHIFT] ?: Mod.OFF) != Mod.OFF) != Hid.capsLock
+        val layer = when {
+            altgr -> KeyView.Layer.ALTGR
+            shift -> KeyView.Layer.SHIFT
+            else -> KeyView.Layer.BASE
+        }
         for (v in keyViews) {
+            v.layer = layer
             if (v.key.kind != Key.Kind.MOD) continue
             v.look = when (modState[v.key.mod]) {
                 Mod.ONCE, Mod.HELD -> KeyView.Look.ONCE
@@ -519,6 +530,15 @@ class MainActivity : Activity() {
         }
         statusText.text = msg
         capsText.visibility = if (Hid.state == Hid.State.CONNECTED && Hid.capsLock) View.VISIBLE else View.GONE
+        refreshKeys()
+    }
+
+    /** Coupe et relance tout : mode clavier et connexion au dernier PC. */
+    private fun refreshConnection() {
+        if (!hasPermissions()) { showDevices(); return }
+        if (Hid.adapter(this)?.isEnabled != true) { ensureBluetooth(); return }
+        Toast.makeText(this, "Reconnexion au PC…", Toast.LENGTH_SHORT).show()
+        Hid.refresh(this)
     }
 
     private fun showDevices() {

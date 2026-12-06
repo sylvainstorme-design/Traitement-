@@ -316,6 +316,17 @@ object Hid {
         proxy?.disconnect(h)
     }
 
+    /** Bouton « Reconnecter » : tout couper, puis redevenir clavier et se reconnecter au dernier PC. */
+    fun refresh(ctx: Context) {
+        val app = ctx.applicationContext
+        stop()
+        set(State.RECONNECTING)
+        main.postDelayed({
+            userDisconnected = false; reconnectTries = 0; registerRetries = 0
+            start(app)
+        }, 1200)
+    }
+
     /** Arrête complètement (quand on quitte l'application). */
     fun stop() {
         stopping = true
