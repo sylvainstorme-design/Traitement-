@@ -76,14 +76,21 @@ object Hid {
         0xC0.toByte(),
     )
 
-    enum class State { OFF, NO_PERMISSION, STARTING, READY, CONNECTING, CONNECTED, FAILED }
+    enum class State { OFF, NO_PERMISSION, STARTING, READY, CONNECTING, RECONNECTING, CONNECTED, FAILED }
 
     @Volatile var state = State.OFF; private set
     @Volatile var host: BluetoothDevice? = null; private set
     @Volatile var capsLock = false; private set
 
-    /** Appelé (sur le fil principal) à chaque changement d'état. */
+    /** Appelé (sur le fil principal) à chaque changement d'état : l'écran... */
     var onChange: (() -> Unit)? = null
+    /** ... et la notification du service. */
+    val listeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
+
+    private fun notifyChange() = main.post {
+        onChange?.invoke()
+        listeners.forEach { it() }
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private val sender = Executors.newSingleThreadExecutor()
@@ -92,6 +99,13 @@ object Hid {
     private var adapter: BluetoothAdapter? = null
     private var proxy: BluetoothHidDevice? = null
     private var connectTarget: BluetoothDevice? = null
+    @Volatile private var registered = false
+    private var stopping = false
+    private var userDisconnected = false
+    private var registerRetries = 0
+    private var reconnectTries = 0
+    private val reconnectRunnable = Runnable { reconnect() }
+    private val registerRunnable = Runnable { register() }
 
     // État courant du clavier vu par le PC.
     private var mods = 0
@@ -103,12 +117,20 @@ object Hid {
 
     private fun set(s: State) {
         state = s
-        main.post { onChange?.invoke() }
+        notifyChange()
     }
 
     /** Déclare la tablette comme clavier. À appeler une fois Bluetooth allumé et les autorisations données. */
     fun start(ctx: Context) {
-        if (proxy != null || state == State.STARTING) return
+        stopping = false
+        if (proxy != null) {
+            // Le mode clavier a pu être retiré par Android (application passée en arrière-plan) :
+            // on le redemande.
+            if (!registered) register()
+            else if (host == null && state == State.READY && !userDisconnected) lastHost()?.let { connect(it) }
+            return
+        }
+        if (state == State.STARTING) return
         val app = ctx.applicationContext
         appContext = app
         val a = adapter(app) ?: return set(State.FAILED)
@@ -123,7 +145,7 @@ object Hid {
                 }
 
                 override fun onServiceDisconnected(profile: Int) {
-                    proxy = null; host = null
+                    proxy = null; host = null; registered = false
                     set(State.OFF)
                 }
             }, BluetoothProfile.HID_DEVICE)
@@ -135,7 +157,9 @@ object Hid {
     }
 
     private fun register() {
+        main.removeCallbacks(registerRunnable)
         val p = proxy ?: return
+        if (registered || stopping) return
         val sdp = BluetoothHidDeviceAppSdpSettings(
             "Clavier BT", "Clavier de tablette", "Clavier BT",
             BluetoothHidDevice.SUBCLASS1_COMBO, DESCRIPTOR
@@ -145,16 +169,31 @@ object Hid {
         } catch (e: SecurityException) {
             set(State.NO_PERMISSION); return
         }
-        if (!ok) set(State.FAILED)
+        if (!ok) retryRegister()
+    }
+
+    /** Nouvel essai d'enregistrement quelques secondes plus tard (5 essais au plus). */
+    private fun retryRegister() {
+        if (stopping) return
+        if (registerRetries++ < 5) {
+            set(State.STARTING)
+            main.postDelayed(registerRunnable, 1500L * registerRetries)
+        } else {
+            set(State.FAILED)
+        }
     }
 
     private val hidCallback = object : BluetoothHidDevice.Callback() {
-        override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
-            if (!registered) {
+        override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, ok: Boolean) {
+            registered = ok
+            if (!ok) {
                 host = null
-                set(if (state == State.STARTING) State.FAILED else State.OFF)
+                if (stopping) { set(State.OFF); return }
+                // Retiré par Android : on se réenregistre tout de suite.
+                main.post { retryRegister() }
                 return
             }
+            registerRetries = 0
             set(State.READY)
             // Se reconnecter tout seul au dernier PC utilisé.
             val target = connectTarget ?: pluggedDevice ?: lastHost()
@@ -165,15 +204,21 @@ object Hid {
             when (st) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     host = device; connectTarget = null
+                    userDisconnected = false; reconnectTries = 0
+                    main.removeCallbacks(reconnectRunnable)
                     saveHost(device)
                     synchronized(this@Hid) { mods = 0; down.clear() }
                     set(State.CONNECTED)
                 }
-                BluetoothProfile.STATE_CONNECTING -> set(State.CONNECTING)
+                BluetoothProfile.STATE_CONNECTING -> if (state != State.RECONNECTING) set(State.CONNECTING)
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     if (host == null || host == device) {
-                        host = null
-                        set(if (proxy != null) State.READY else State.OFF)
+                        host = null; connectTarget = null
+                        synchronized(this@Hid) { mods = 0; down.clear() }
+                        buttons = 0
+                        if (proxy == null || !registered) set(State.OFF)
+                        else if (userDisconnected || stopping) set(State.READY)
+                        else scheduleReconnect()
                     }
                 }
             }
@@ -205,7 +250,7 @@ object Hid {
         val caps = leds and 0x02 != 0
         if (caps != capsLock) {
             capsLock = caps
-            main.post { onChange?.invoke() }
+            notifyChange()
         }
     }
 
@@ -217,6 +262,8 @@ object Hid {
             return
         }
         host?.let { if (it != device) p.disconnect(it) }
+        userDisconnected = false; reconnectTries = 0
+        main.removeCallbacks(reconnectRunnable)
         connectTarget = device
         set(State.CONNECTING)
         if (!p.connect(device)) {
@@ -225,13 +272,66 @@ object Hid {
         }
     }
 
+    /**
+     * Connexion perdue sans qu'on l'ait demandé (PC en veille, trop loin…) :
+     * on réessaie, de plus en plus espacé, pendant une dizaine de minutes.
+     */
+    private fun scheduleReconnect() {
+        main.removeCallbacks(reconnectRunnable)
+        val delays = longArrayOf(1, 2, 4, 8, 15, 30)
+        if (reconnectTries >= 25 || lastHost() == null) {
+            set(State.READY); return
+        }
+        val delay = delays[minOf(reconnectTries, delays.size - 1)] * 1000
+        reconnectTries++
+        set(State.RECONNECTING)
+        main.postDelayed(reconnectRunnable, delay)
+    }
+
+    private fun reconnect() {
+        if (host != null || stopping || userDisconnected) return
+        val p = proxy ?: return
+        if (!registered) { register(); scheduleReconnect(); return }
+        val target = lastHost() ?: return set(State.READY)
+        connectTarget = target
+        if (!p.connect(target)) scheduleReconnect()
+    }
+
+    /** Appelé quand on touche une touche sans être connecté : relance la connexion tout de suite. */
+    fun reconnectNow() {
+        if (host != null || stopping) return
+        userDisconnected = false
+        reconnectTries = 0
+        if (proxy == null) { appContext?.let { start(it) }; return }
+        if (!registered) { register(); return }
+        main.removeCallbacks(reconnectRunnable)
+        set(State.RECONNECTING)
+        reconnect()
+    }
+
     fun disconnect() {
-        val h = host ?: return
+        userDisconnected = true
+        main.removeCallbacks(reconnectRunnable)
+        val h = host ?: return set(State.READY)
         proxy?.disconnect(h)
+    }
+
+    /** Bouton « Reconnecter » : tout couper, puis redevenir clavier et se reconnecter au dernier PC. */
+    fun refresh(ctx: Context) {
+        val app = ctx.applicationContext
+        stop()
+        set(State.RECONNECTING)
+        main.postDelayed({
+            userDisconnected = false; reconnectTries = 0; registerRetries = 0
+            start(app)
+        }, 1200)
     }
 
     /** Arrête complètement (quand on quitte l'application). */
     fun stop() {
+        stopping = true
+        main.removeCallbacks(reconnectRunnable)
+        main.removeCallbacks(registerRunnable)
         val p = proxy
         if (p != null) {
             try {
@@ -240,7 +340,7 @@ object Hid {
             } catch (_: Exception) {}
             adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, p)
         }
-        proxy = null; host = null; connectTarget = null
+        proxy = null; host = null; connectTarget = null; registered = false
         set(State.OFF)
     }
 

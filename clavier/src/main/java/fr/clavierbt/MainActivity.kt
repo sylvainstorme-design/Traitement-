@@ -58,7 +58,7 @@ class MainActivity : Activity() {
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
-                BluetoothAdapter.STATE_ON -> Hid.start(this@MainActivity)
+                BluetoothAdapter.STATE_ON -> HidService.start(this@MainActivity)
                 BluetoothAdapter.STATE_OFF -> Hid.stop()
             }
         }
@@ -85,8 +85,15 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         unregisterReceiver(btReceiver)
         Hid.onChange = null
-        if (isFinishing) Hid.stop()
+        // On ne coupe pas la connexion : le service la garde. « Arrêter » dans la notification pour tout couper.
         super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Retour dans l'application : on vérifie que le mode clavier est toujours actif.
+        if (hasPermissions() && Hid.adapter(this)?.isEnabled == true) HidService.start(this)
+        refreshStatus()
     }
 
     override fun onPause() {
@@ -111,7 +118,10 @@ class MainActivity : Activity() {
     private fun hasPermissions() =
         neededPermissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
-    private fun askPermissions() = requestPermissions(neededPermissions, 1)
+    private fun askPermissions() = requestPermissions(
+        if (Build.VERSION.SDK_INT >= 33) neededPermissions + Manifest.permission.POST_NOTIFICATIONS
+        else neededPermissions, 1
+    )
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
         if (hasPermissions()) ensureBluetooth() else refreshStatus()
@@ -123,13 +133,13 @@ class MainActivity : Activity() {
         if (!a.isEnabled) {
             startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), 2)
         } else {
-            Hid.start(this)
+            HidService.start(this)
         }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == 2 && Hid.adapter(this)?.isEnabled == true) Hid.start(this)
+        if (requestCode == 2 && Hid.adapter(this)?.isEnabled == true) HidService.start(this)
         refreshStatus()
     }
 
@@ -171,6 +181,7 @@ class MainActivity : Activity() {
         statusText = TextView(this).apply {
             textSize = 17f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         capsText = TextView(this).apply {
@@ -182,6 +193,7 @@ class MainActivity : Activity() {
         bar.addView(statusDot); bar.addView(statusText); bar.addView(capsText)
         modeButton = barButton("Souris") { setMouseMode(!mouseMode) }
         bar.addView(modeButton)
+        bar.addView(barButton("⟳ Reconnecter") { refreshConnection() })
         bar.addView(barButton("Ordinateur…") { showDevices() })
         bar.addView(barButton("Aide") { showHelp() })
         root.addView(bar)
@@ -448,7 +460,16 @@ class MainActivity : Activity() {
     }
 
     private fun refreshKeys() {
+        // Couche active : AltGr, ou Maj (Verr. Maj du PC inverse Maj, comme sur un vrai clavier français).
+        val altgr = (modState[Hid.R_ALT] ?: Mod.OFF) != Mod.OFF
+        val shift = ((modState[Hid.L_SHIFT] ?: Mod.OFF) != Mod.OFF) != Hid.capsLock
+        val layer = when {
+            altgr -> KeyView.Layer.ALTGR
+            shift -> KeyView.Layer.SHIFT
+            else -> KeyView.Layer.BASE
+        }
         for (v in keyViews) {
+            v.layer = layer
             if (v.key.kind != Key.Kind.MOD) continue
             v.look = when (modState[v.key.mod]) {
                 Mod.ONCE, Mod.HELD -> KeyView.Look.ONCE
@@ -460,10 +481,14 @@ class MainActivity : Activity() {
 
     private fun checkConnected(): Boolean {
         if (Hid.state == Hid.State.CONNECTED) return true
+        // Comme un vrai clavier : appuyer sur une touche relance la connexion au dernier PC.
+        Hid.reconnectNow()
         val now = System.currentTimeMillis()
         if (now - lastWarn > 2500) {
             lastWarn = now
-            Toast.makeText(this, "Pas encore connecté à un ordinateur : touchez « Ordinateur… »", Toast.LENGTH_SHORT).show()
+            val msg = if (Hid.state == Hid.State.RECONNECTING) "Reconnexion au PC en cours…"
+                else "Pas encore connecté à un ordinateur : touchez « Ordinateur… »"
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
         return false
     }
@@ -492,6 +517,7 @@ class MainActivity : Activity() {
             else -> when (Hid.state) {
                 Hid.State.CONNECTED -> "#3FB96B" to "Connecté à ${Hid.host?.name ?: "l'ordinateur"}"
                 Hid.State.CONNECTING -> "#E9A23B" to "Connexion…"
+                Hid.State.RECONNECTING -> "#E9A23B" to "Connexion perdue — reconnexion automatique…"
                 Hid.State.READY -> "#E9A23B" to "Prêt — touchez « Ordinateur… » pour vous connecter"
                 Hid.State.STARTING -> "#E9A23B" to "Préparation…"
                 Hid.State.NO_PERMISSION -> "#D9534F" to "Autorisation Bluetooth refusée"
@@ -504,6 +530,15 @@ class MainActivity : Activity() {
         }
         statusText.text = msg
         capsText.visibility = if (Hid.state == Hid.State.CONNECTED && Hid.capsLock) View.VISIBLE else View.GONE
+        refreshKeys()
+    }
+
+    /** Coupe et relance tout : mode clavier et connexion au dernier PC. */
+    private fun refreshConnection() {
+        if (!hasPermissions()) { showDevices(); return }
+        if (Hid.adapter(this)?.isEnabled != true) { ensureBluetooth(); return }
+        Toast.makeText(this, "Reconnexion au PC…", Toast.LENGTH_SHORT).show()
+        Hid.refresh(this)
     }
 
     private fun showDevices() {
@@ -523,7 +558,7 @@ class MainActivity : Activity() {
         }
         val adapter = Hid.adapter(this) ?: return
         if (!adapter.isEnabled) { ensureBluetooth(); return }
-        if (Hid.state == Hid.State.OFF || Hid.state == Hid.State.FAILED) Hid.start(this)
+        HidService.start(this)
 
         val devices: List<BluetoothDevice> = (adapter.bondedDevices ?: emptySet()).sortedWith(
             compareBy<BluetoothDevice> {
@@ -550,7 +585,7 @@ class MainActivity : Activity() {
     }
 
     private fun pairNew() {
-        Hid.start(this)
+        HidService.start(this)
         try {
             startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
                 .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180))
@@ -596,6 +631,11 @@ class MainActivity : Activity() {
                 "ZONE DE TEXTE\n" +
                 "Écrivez ou dictez (micro du clavier de la tablette) un texte, puis « Envoyer » : il est tapé sur le PC.\n\n" +
                 "EN CAS DE PROBLÈME\n" +
+                "• La connexion se coupe : l'application se reconnecte toute seule, et toucher une touche relance aussi la connexion. " +
+                "Laissez la notification « Clavier BT » active : c'est elle qui garde la connexion quand l'écran s'éteint. " +
+                "Sur le PC, ouvrez le Gestionnaire de périphériques › Bluetooth › votre adaptateur › Propriétés › Gestion de l'alimentation " +
+                "et décochez « Autoriser l'ordinateur à éteindre ce périphérique pour économiser l'énergie ».\n" +
+                "• Pour tout arrêter : « Arrêter » dans la notification.\n" +
                 "• Rien ne s'écrit : vérifiez que le voyant est vert et que le curseur est bien dans une zone de texte sur le PC.\n" +
                 "• Mauvais caractères : réglez le clavier du PC en « Français (France) ».\n" +
                 "• « Mode clavier refusé par la tablette » : certaines marques désactivent cette fonction d'Android ; " +

@@ -69,6 +69,33 @@ class ScreenshotTest {
         findButton(a.window.decorView, "Clavier")!!.performClick()
     }
 
+    private fun findKey(v: View, label: String): KeyView? {
+        if (v is KeyView && v.key.label == label) return v
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) findKey(v.getChildAt(i), label)?.let { return it }
+        return null
+    }
+
+    private fun tap(v: View) {
+        val t = android.os.SystemClock.uptimeMillis()
+        v.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, 5f, 5f, 0))
+        v.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 50, android.view.MotionEvent.ACTION_UP, 5f, 5f, 0))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi", sdk = [34])
+    fun chiffresEnCouleurAvecMaj() {
+        val a = open()
+        val maj = findKey(a.window.decorView, "Maj ⇧")!!
+        tap(maj)
+        assertEquals(KeyView.Layer.SHIFT, findKey(a.window.decorView, "&")!!.layer)
+        save(a, "clavier-maj")
+        tap(maj); tap(maj) // verrouillée puis relâchée
+        assertEquals(KeyView.Layer.BASE, findKey(a.window.decorView, "&")!!.layer)
+        tap(findKey(a.window.decorView, "AltGr")!!)
+        assertEquals(KeyView.Layer.ALTGR, findKey(a.window.decorView, "à")!!.layer)
+        save(a, "clavier-altgr")
+    }
+
     @Test @Config(qualifiers = "w800dp-h1280dp-port-mdpi", sdk = [34])
     fun tabletteEnPortrait() {
         save(open(), "clavier-portrait")

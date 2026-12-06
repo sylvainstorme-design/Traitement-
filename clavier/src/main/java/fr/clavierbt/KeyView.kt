@@ -14,10 +14,23 @@ class KeyView(ctx: Context, val key: Key) : View(ctx) {
 
     enum class Look { NORMAL, ONCE, LOCK }
 
+    /** Couche active : normale, Maj (chiffres...) ou AltGr. */
+    enum class Layer { BASE, SHIFT, ALTGR }
+
     var pressedNow = false
         set(v) { field = v; invalidate() }
     var look = Look.NORMAL
         set(v) { field = v; invalidate() }
+    var layer = Layer.BASE
+        set(v) { if (field != v) { field = v; invalidate() } }
+
+    /** Caractère mis en avant dans la couche active (chiffre avec Maj, @ avec AltGr...), s'il y en a un. */
+    private val highlighted: String?
+        get() = when (layer) {
+            Layer.SHIFT -> if (key.kind == Key.Kind.CHAR) key.shift else null
+            Layer.ALTGR -> key.altgr
+            Layer.BASE -> null
+        }
 
     private val d = resources.displayMetrics.density
     private val rect = RectF()
@@ -38,6 +51,8 @@ class KeyView(ctx: Context, val key: Key) : View(ctx) {
             pressedNow || look == Look.LOCK -> { bg = Color.parseColor("#1F6F8B"); ink = Color.WHITE }
             look == Look.ONCE -> bg = Color.parseColor("#BFE0EC")
             special -> bg = Color.parseColor("#DCE3E8")
+            highlighted != null && layer == Layer.SHIFT -> bg = Color.parseColor("#DDEFF6")
+            highlighted != null -> bg = Color.parseColor("#FBEBD3")
             else -> bg = Color.WHITE
         }
         val lift = if (pressedNow) 0f else 2 * d
@@ -49,6 +64,7 @@ class KeyView(ctx: Context, val key: Key) : View(ctx) {
 
         val bodyH = h - lift
         main.color = ink
+        highlighted?.let { drawHighlighted(canvas, it, w, bodyH, ink); return }
         if (special || key.kind == Key.Kind.LETTER || (key.shift == null && key.altgr == null)) {
             // Libellé centré, réduit s'il est trop large.
             main.typeface = if (special) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
@@ -73,6 +89,25 @@ class KeyView(ctx: Context, val key: Key) : View(ctx) {
             canvas.drawText(it, 6 * d, bodyH * 0.36f, small)
         }
         drawAltGr(canvas, w, bodyH, ink)
+    }
+
+    /** Le caractère de la couche active en grand et en couleur, le caractère normal en petit dans le coin. */
+    private fun drawHighlighted(canvas: Canvas, big: String, w: Float, h: Float, ink: Int) {
+        val white = ink == Color.WHITE
+        main.typeface = Typeface.DEFAULT_BOLD
+        main.color = when {
+            white -> Color.WHITE
+            layer == Layer.SHIFT -> Color.parseColor("#1F6F8B")
+            else -> Color.parseColor("#B5701C")
+        }
+        main.textSize = min(h * 0.46f, w * 0.52f)
+        val y = h * 0.56f - (main.descent() + main.ascent()) / 2
+        canvas.drawText(big, w / 2, y, main)
+        small.color = if (white) Color.WHITE else Color.parseColor("#7A8A96")
+        small.textSize = min(h * 0.24f, w * 0.28f)
+        small.typeface = Typeface.DEFAULT
+        small.textAlign = Paint.Align.LEFT
+        canvas.drawText(key.base ?: key.label, 6 * d, h * 0.30f, small)
     }
 
     private fun drawAltGr(canvas: Canvas, w: Float, h: Float, ink: Int) {
